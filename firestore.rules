@@ -1,0 +1,164 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapAdminEmail() {
+      return isSignedIn() &&
+             request.auth.token.email != null &&
+             request.auth.token.email_verified == true &&
+             (request.auth.token.email == 'klspowersolar@klspowersolar.com' ||
+              request.auth.token.email == 'ac2113800@gmail.com');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        isBootstrapAdminEmail()
+      );
+    }
+
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() <= 254 &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120 &&
+             data.role in ['admin', 'worker'] &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidAdminMarker(data) {
+      return data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() <= 254 &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time));
+    }
+
+    function isValidInventory(data) {
+      return data.sku is string && data.sku.size() > 0 && data.sku.size() <= 64 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
+             data.category in ['Panels', 'Inverters', 'Batteries', 'Mounting & BOS'] &&
+             data.unit in ['pcs', 'kWh', 'kits', 'meters'] &&
+             data.unitPrice is number && data.unitPrice >= 0 &&
+             data.onHand is int && data.onHand >= 0 &&
+             data.reserved is int && data.reserved >= 0 && data.reserved <= data.onHand &&
+             data.reorderThreshold is int && data.reorderThreshold >= 0 &&
+             (!('customValues' in data) || data.customValues is map) &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidLead(data) {
+      return data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 160 &&
+             data.propertyType in ['Residential', 'Commercial', 'Industrial'] &&
+             data.systemSizeKw is number && data.systemSizeKw >= 0 &&
+             data.estimatedValue is number && data.estimatedValue >= 0 &&
+             data.stage in ['New', 'Site Survey', 'Proposal Sent', 'Contract Signed', 'Installation Scheduled', 'Completed', 'Lost'] &&
+             data.source in ['Inbound Web', 'Referral', 'Partner Channel', 'Outbound', 'Trade Show'] &&
+             (!('customValues' in data) || data.customValues is map) &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidAllocation(data) {
+      return data.leadId is string && data.leadId.size() > 0 && data.leadId.size() <= 128 &&
+             data.inventoryItemId is string && data.inventoryItemId.size() > 0 && data.inventoryItemId.size() <= 128 &&
+             data.quantity is int && data.quantity > 0 &&
+             data.status in ['Reserved', 'Fulfilled', 'Released'] &&
+             (!('customValues' in data) || data.customValues is map) &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidCustomField(data) {
+      return data.targetEntity in ['inventory', 'leads', 'allocations'] &&
+             data.fieldKey is string && data.fieldKey.size() > 0 && data.fieldKey.size() <= 64 &&
+             data.label is string && data.label.size() > 0 && data.label.size() <= 80 &&
+             data.fieldType in ['text', 'number', 'boolean', 'dropdown'] &&
+             data.required is bool &&
+             (!('options' in data) || data.options is list) &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().uid == userId &&
+                       isValidUser(incoming()) &&
+                       (
+                         incoming().role == 'worker' ||
+                         (incoming().role == 'admin' && isBootstrapAdminEmail())
+                       );
+      allow update: if isValidId(userId) &&
+                       isValidUser(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (isSignedIn() &&
+                          request.auth.uid == userId &&
+                          incoming().uid == existing().uid &&
+                          incoming().role == existing().role &&
+                          (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt))
+                       );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) &&
+                               isValidAdminMarker(incoming()) &&
+                               (isAdmin() || (isSignedIn() && request.auth.uid == userId && isBootstrapAdminEmail()));
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /inventory/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(itemId) && isValidInventory(incoming());
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /leads/{leadId} {
+      allow get: if isSignedIn() && isValidId(leadId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(leadId) && isValidLead(incoming());
+      allow delete: if isAdmin() && isValidId(leadId);
+    }
+
+    match /allocations/{allocationId} {
+      allow get: if isSignedIn() && isValidId(allocationId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(allocationId) && isValidAllocation(incoming());
+      allow delete: if isAdmin() && isValidId(allocationId);
+    }
+
+    match /customFieldDefinitions/{fieldId} {
+      allow get: if isSignedIn() && isValidId(fieldId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(fieldId) && isValidCustomField(incoming());
+      allow delete: if isAdmin() && isValidId(fieldId);
+    }
+  }
+}

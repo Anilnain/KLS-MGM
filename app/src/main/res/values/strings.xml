@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">KLS MGM</string>
+    <string name="company_full_name">K.L.S. POWER SOLAR PRIVATE LIMITED</string>
+    <string name="company_short_name">K.L.S. POWER SOLAR PVT LTD</string>
+    <string name="cd_kls_logo">KLS Power Solar logo</string>
+    <string name="cd_open_drawer">Open navigation menu</string>
+    <string name="cd_clear_search">Clear search</string>
+</resources>

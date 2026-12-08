@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "988087942146",
+    "project_id": "gen-lang-client-0461435411",
+    "storage_bucket": "gen-lang-client-0461435411.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:988087942146:android:05bfb69144cc86b1c8bb1b",
+        "android_client_info": {
+          "package_name": "com.klspowersolar"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "988087942146-psdvbi4fsi31ninal86ib8libfoot3vd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAdbX6Nqt0Z5qJ3vbaAed46HePTyOTgp5U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "988087942146-psdvbi4fsi31ninal86ib8libfoot3vd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

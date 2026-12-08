@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated team member profile and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "worker"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email", "displayName", "role", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Authoritative admin membership document checked by security rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Solar hardware SKU with on-hand and reserved stock counts.",
+      "type": "object",
+      "properties": {
+        "sku": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["Panels", "Inverters", "Batteries", "Mounting & BOS"] },
+        "manufacturer": { "type": "string" },
+        "wattageOrCapacity": { "type": "string" },
+        "unit": { "type": "string", "enum": ["pcs", "kWh", "kits", "meters"] },
+        "unitPrice": { "type": "number" },
+        "onHand": { "type": "integer" },
+        "reserved": { "type": "integer" },
+        "reorderThreshold": { "type": "integer" },
+        "warehouseLocation": { "type": "string" },
+        "customValues": { "type": "object" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sku", "name", "category", "unit", "unitPrice", "onHand", "reserved", "reorderThreshold"]
+    },
+    "LeadItem": {
+      "title": "LeadItem",
+      "description": "Customer solar installation lead in the company pipeline.",
+      "type": "object",
+      "properties": {
+        "customerName": { "type": "string" },
+        "propertyType": { "type": "string", "enum": ["Residential", "Commercial", "Industrial"] },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "systemSizeKw": { "type": "number" },
+        "estimatedValue": { "type": "number" },
+        "stage": { "type": "string", "enum": ["New", "Site Survey", "Proposal Sent", "Contract Signed", "Installation Scheduled", "Completed", "Lost"] },
+        "source": { "type": "string", "enum": ["Inbound Web", "Referral", "Partner Channel", "Outbound", "Trade Show"] },
+        "assignedTo": { "type": "string" },
+        "notes": { "type": "string" },
+        "customValues": { "type": "object" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerName", "propertyType", "systemSizeKw", "estimatedValue", "stage", "source"]
+    },
+    "AllocationItem": {
+      "title": "AllocationItem",
+      "description": "Transactional stock reservation linking a lead to an inventory SKU.",
+      "type": "object",
+      "properties": {
+        "leadId": { "type": "string" },
+        "leadName": { "type": "string" },
+        "inventoryItemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "sku": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Reserved", "Fulfilled", "Released"] },
+        "customValues": { "type": "object" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leadId", "inventoryItemId", "quantity", "status"]
+    },
+    "CustomFieldDefinition": {
+      "title": "CustomFieldDefinition",
+      "description": "Admin-defined dynamic schema field for inventory, leads, or allocations.",
+      "type": "object",
+      "properties": {
+        "targetEntity": { "type": "string", "enum": ["inventory", "leads", "allocations"] },
+        "fieldKey": { "type": "string" },
+        "label": { "type": "string" },
+        "fieldType": { "type": "string", "enum": ["text", "number", "boolean", "dropdown"] },
+        "options": { "type": "array" },
+        "required": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetEntity", "fieldKey", "label", "fieldType", "required"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Per-user profile and role state"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Authoritative admin role markers"
+    },
+    "/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Company-wide solar hardware inventory catalog"
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/LeadItem" },
+      "description": "Company-wide solar installation sales pipeline"
+    },
+    "/allocations/{allocationId}": {
+      "schema": { "$ref": "#/entities/AllocationItem" },
+      "description": "Stock allocations linking inventory SKUs to leads"
+    },
+    "/customFieldDefinitions/{fieldId}": {
+      "schema": { "$ref": "#/entities/CustomFieldDefinition" },
+      "description": "Dynamic custom field definitions"
+    }
+  }
+}
