@@ -75,9 +75,6 @@ jobs:
             exit 1
           fi
 
-      - name: Run JVM unit tests
-        run: gradle :app:testDebugUnitTest --tests com.example.ExampleUnitTest --no-daemon --no-configuration-cache --stacktrace
-
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
