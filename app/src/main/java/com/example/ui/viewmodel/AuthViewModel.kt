@@ -24,12 +24,28 @@ sealed interface AuthSessionState {
 
 class AuthViewModel(private val repository: KlsRepository) : ViewModel() {
 
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _authMessage = MutableStateFlow<String?>(null)
+    val authMessage: StateFlow<String?> = _authMessage.asStateFlow()
+
+    private var lastSyncedUid: String? = null
+    private var signInInProgress = false
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val sessionState: StateFlow<AuthSessionState> = repository.authStateFlow()
         .flatMapLatest { firebaseUser ->
             if (firebaseUser == null) {
+                lastSyncedUid = null
                 flowOf(AuthSessionState.Unauthenticated)
             } else {
+                if (!signInInProgress && lastSyncedUid != firebaseUser.uid) {
+                    lastSyncedUid = firebaseUser.uid
+                    viewModelScope.launch {
+                        repository.syncSignedInUser(firebaseUser)
+                    }
+                }
                 repository.observeUserSessionProfile(
                     uid = firebaseUser.uid,
                     email = firebaseUser.email,
@@ -45,12 +61,6 @@ class AuthViewModel(private val repository: KlsRepository) : ViewModel() {
             initialValue = AuthSessionState.Loading
         )
 
-    private val _isBusy = MutableStateFlow(false)
-    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
-
-    private val _authMessage = MutableStateFlow<String?>(null)
-    val authMessage: StateFlow<String?> = _authMessage.asStateFlow()
-
     fun clearMessage() {
         _authMessage.value = null
     }
@@ -65,17 +75,26 @@ class AuthViewModel(private val repository: KlsRepository) : ViewModel() {
 
     fun signInWithGoogleIdToken(idToken: String) {
         viewModelScope.launch {
+            signInInProgress = true
             _isBusy.value = true
             _authMessage.value = null
-            repository.signInWithGoogleIdToken(idToken)
-                .onFailure {
-                    _authMessage.value = it.localizedMessage ?: "Google sign-in failed"
-                }
-            _isBusy.value = false
+            try {
+                repository.signInWithGoogleIdToken(idToken)
+                    .onSuccess { user ->
+                        lastSyncedUid = user.uid
+                    }
+                    .onFailure {
+                        _authMessage.value = it.localizedMessage ?: "Google sign-in failed"
+                    }
+            } finally {
+                signInInProgress = false
+                _isBusy.value = false
+            }
         }
     }
 
     fun signOut() {
+        lastSyncedUid = null
         repository.signOut()
     }
 

@@ -70,6 +70,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 @Composable
@@ -137,7 +138,6 @@ fun LoginScreen(
             return
         }
 
-        autoSignInJob?.cancel()
         onDismissMessage()
         onSetBusy(true)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -147,17 +147,21 @@ fun LoginScreen(
 
         scope.launch {
             try {
+                autoSignInJob?.cancelAndJoin()
+                autoSignInJob = null
                 val result = credentialManager.getCredential(activity, request)
                 val cred = result.credential
+                Log.d("Auth", "CredentialManager returned credential type=${cred.type}")
                 val token = when {
                     cred is GoogleIdTokenCredential -> cred.idToken
                     cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ->
                         GoogleIdTokenCredential.createFrom(cred.data).idToken
                     else -> null
-                }
+                }?.takeIf { it.isNotBlank() }
                 if (token != null) {
                     onGoogleIdToken(token)
                 } else {
+                    Log.w("Auth", "Unsupported or empty credential returned: type=${cred.type}")
                     onSetBusy(false)
                     onAuthError("Google returned an unsupported credential (${cred.type}).")
                 }
@@ -309,7 +313,7 @@ fun LoginScreen(
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

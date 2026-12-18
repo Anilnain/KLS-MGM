@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.util.Log
 import com.example.R
 import com.example.model.AllocationItem
 import com.example.model.AllocationStatus
@@ -24,7 +25,9 @@ import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.persistentCacheSettings
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
@@ -132,20 +135,28 @@ class KlsRepository(private val db: FirebaseFirestore) {
         explicitDisplayName: String? = null
     ): Result<AppUser> = try {
         val uid = firebaseUser.uid
-        val normalizedEmail = (firebaseUser.email ?: "").trim().lowercase()
-        val resolvedName = explicitDisplayName?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedEmail = (firebaseUser.email ?: "").trim().lowercase().take(254)
+        val resolvedName = (explicitDisplayName?.trim()?.takeIf { it.isNotEmpty() }
             ?: firebaseUser.displayName?.trim()?.takeIf { it.isNotEmpty() }
-            ?: normalizedEmail.substringBefore("@").ifBlank { "KLS User" }
+            ?: normalizedEmail.substringBefore("@").ifBlank { "KLS User" })
+            .take(120)
 
         val userRef = db.collection(COL_USERS).document(uid)
         val adminRef = db.collection(COL_ADMINS).document(uid)
 
-        val existingUserSnap = runCatching {
-            withTimeoutOrNull(3500L) { userRef.get().awaitResult() }
-        }.getOrNull()
-        val existingAdminSnap = runCatching {
-            withTimeoutOrNull(3500L) { adminRef.get().awaitResult() }
-        }.getOrNull()
+        val (existingUserSnap, existingAdminSnap) = coroutineScope {
+            val userDeferred = async {
+                runCatching {
+                    withTimeoutOrNull(2500L) { userRef.get().awaitResult() }
+                }.getOrNull()
+            }
+            val adminDeferred = async {
+                runCatching {
+                    withTimeoutOrNull(2500L) { adminRef.get().awaitResult() }
+                }.getOrNull()
+            }
+            userDeferred.await() to adminDeferred.await()
+        }
 
         val isAdminEmail = normalizedEmail in ADMIN_EMAILS
         val isAdmin = isAdminEmail || (existingAdminSnap?.exists() == true) ||
@@ -155,7 +166,7 @@ class KlsRepository(private val db: FirebaseFirestore) {
 
         if (isAdminEmail && existingAdminSnap?.exists() != true) {
             runCatching {
-                withTimeoutOrNull(3500L) {
+                withTimeoutOrNull(3000L) {
                     adminRef.set(
                         mapOf(
                             "uid" to uid,
@@ -165,24 +176,52 @@ class KlsRepository(private val db: FirebaseFirestore) {
                         SetOptions.merge()
                     ).awaitResult()
                 }
+            }.onFailure { err ->
+                Log.w("Auth", "Admin marker bootstrap sync skipped/failed for $uid: ${err.message}")
             }
         }
 
-        val payload = hashMapOf<String, Any>(
+        val updatePayload = hashMapOf<String, Any>(
             "uid" to uid,
             "email" to normalizedEmail,
             "displayName" to resolvedName,
-            "role" to roleKey,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        if (existingUserSnap?.exists() != true || existingUserSnap.getTimestamp("createdAt") == null) {
-            payload["createdAt"] = FieldValue.serverTimestamp()
+        if (isAdminEmail || existingUserSnap != null) {
+            updatePayload["role"] = roleKey
         }
 
         withTimeoutOrNull(4000L) {
-            userRef.set(payload, SetOptions.merge()).awaitResult()
+            when {
+                existingUserSnap?.exists() == true -> {
+                    userRef.update(updatePayload).awaitResult()
+                }
+                existingUserSnap?.exists() == false -> {
+                    val createPayload = HashMap(updatePayload).apply {
+                        put("role", roleKey)
+                        put("createdAt", FieldValue.serverTimestamp())
+                    }
+                    userRef.set(createPayload).awaitResult()
+                }
+                else -> {
+                    try {
+                        userRef.update(updatePayload).awaitResult()
+                    } catch (e: FirebaseFirestoreException) {
+                        if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                            val createPayload = HashMap(updatePayload).apply {
+                                put("role", roleKey)
+                                put("createdAt", FieldValue.serverTimestamp())
+                            }
+                            userRef.set(createPayload).awaitResult()
+                        } else {
+                            throw e
+                        }
+                    }
+                }
+            }
         }
 
+        Log.d("Auth", "Synced Firestore user doc for uid=$uid role=$roleKey")
         Result.success(
             AppUser(
                 uid = uid,
@@ -203,10 +242,12 @@ class KlsRepository(private val db: FirebaseFirestore) {
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         val result = auth.signInWithCredential(credential).awaitResult()
         val user = result.user ?: error("Google sign-in returned no user.")
+        Log.d("Auth", "FirebaseAuth signInWithCredential succeeded for uid=${user.uid}")
         syncSignedInUser(user)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        Log.e("Auth", "FirebaseAuth signInWithCredential failed", e)
         Result.failure(e)
     }
 
